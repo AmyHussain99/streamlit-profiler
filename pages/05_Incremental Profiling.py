@@ -5,7 +5,7 @@ import numpy as np
 import io, csv, re
 import altair as alt
 
-# ---------- Page setup ----------
+# Page setup
 st.set_page_config(page_title="Incremental Profiling", layout="wide")
 st.title("Incremental Profiling")
 
@@ -16,7 +16,7 @@ You can **replace** the dataset across all pages, or **undo** this to back to or
 """)
 st.caption("💡 We coerce the new file to the baseline’s **type families** (Numeric/Text/Date-Time/Boolean/Category) to avoid false alarms from CSV type guessing.")
 
-# ---------- Guards ----------
+# Guards
 if "df" not in st.session_state or st.session_state["df"] is None:
     st.warning("No dataset loaded. Please go to Home and upload a CSV first.")
     st.stop()
@@ -24,12 +24,12 @@ if "df" not in st.session_state or st.session_state["df"] is None:
 BASE = st.session_state["df"]
 
 # persistence for NEW + backup
-st.session_state.setdefault("df_backup", None)
+st.session_state.setdefault("df_backup", None) # backup of original dataset dataset
 st.session_state.setdefault("inc_new_raw", None)   # raw bytes of NEW upload
-st.session_state.setdefault("inc_new_df", None)    # coerced NEW dataframe
-st.session_state.setdefault("inc_new_name", None)  # filename
+st.session_state.setdefault("inc_new_df", None)    # parsed and coerced new df
+st.session_state.setdefault("inc_new_name", None)  # new filename for display
 
-# ---------- Okabe–Ito palette ----------
+# Okabe–Ito palette
 OKABE_ITO = {
     "blue":   "#0072B2",
     "orange": "#E69F00",
@@ -42,7 +42,7 @@ OKABE_ITO = {
 }
 PRIMARY = "#2E86DE"
 
-# ---------- Helpers ----------
+# Helpers
 def read_csv_safely_bytes(raw_bytes: bytes) -> pd.DataFrame:
     text = raw_bytes.decode("utf-8", errors="replace")
     bio = io.StringIO(text)
@@ -59,17 +59,16 @@ def read_csv_safely_bytes(raw_bytes: bytes) -> pd.DataFrame:
         .str.replace(r"^\ufeff", "", regex=True)
         .str.strip()
     )
-    df = df.loc[:, ~df.columns.str.match(r"^Unnamed(:\s*\d+)?$", flags=re.I)]
-    df = df.dropna(axis=1, how="all")
-    df = df.loc[:, df.columns.notna()]
+    df = df.loc[:, ~df.columns.str.match(r"^Unnamed(:\s*\d+)?$", flags=re.I)] # drops junk columns
+    df = df.dropna(axis=1, how="all") # drops empty columns
+    df = df.loc[:, df.columns.notna()] # drops columns with NaN header names
 
-    # --- match Home semantics for row count ---
     # treat whitespace-only cells as missing, then drop rows that are entirely missing
     df = df.replace(r"^\s*$", pd.NA, regex=True).dropna(how="all")
 
     return df
 
-
+# Categorise pandas datatypes
 def dtype_family(dtype_str: str) -> str:
     if "datetime64" in dtype_str: return "datetime"
     if dtype_str in ("boolean", "bool"): return "boolean"
@@ -80,6 +79,7 @@ def dtype_family(dtype_str: str) -> str:
 
 BOOL_MAP = {"true": True, "false": False, "yes": True, "no": False, "y": True, "n": False, "1": True, "0": False}
 
+# Clean numeric columns similar to original processing
 def to_numeric_resilient(series: pd.Series) -> pd.Series:
     s = series.astype(str).str.strip().replace({"": pd.NA, "nan": pd.NA, "None": pd.NA})
     s = s.str.replace(r"[£$,]", "", regex=True).str.replace("%", "", regex=False)
@@ -89,6 +89,7 @@ def coerce_to_schema(df_in: pd.DataFrame, schema_fam: dict) -> pd.DataFrame:
     """Align NEW to BASE type *families* to reduce false dtype diffs."""
     dfc = df_in.copy()
     for c, fam in schema_fam.items():
+        # if NEW has *this column* coerce into BASE *family type*
         if c not in dfc.columns:
             continue
         try:
@@ -110,13 +111,15 @@ def coerce_to_schema(df_in: pd.DataFrame, schema_fam: dict) -> pd.DataFrame:
     return dfc
 
 def friendly_dtype(dtype_str: str) -> str:
-    # Group ints/floats as "Numeric" to avoid noisy changes
+    # Group ints/floats as "Numeric"
     if "float" in dtype_str or "int" in dtype_str or "Int" in dtype_str:
         return "Numeric"
+    # Group pandas default datatypes into user-friendly labels
     mapping = {"object":"Text","string":"Text","category":"Category",
                "bool":"Boolean","boolean":"Boolean","datetime64[ns]":"Date/Time"}
     return mapping.get(dtype_str, dtype_str)
 
+# Count no. of columns of each dtypes
 def type_counts(df: pd.DataFrame) -> pd.DataFrame:
     counts = pd.Series([friendly_dtype(str(t)) for t in df.dtypes], index=df.columns).value_counts().reset_index()
     counts.columns = ["Type", "Count"]
@@ -145,7 +148,7 @@ def normalize_for_rowdiff(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
         out[c] = col_norm
     return out
 
-# ---------- 1) Upload / persist NEW ----------
+# 1) Upload NEW version of base CSV
 st.subheader("1) Upload new dataset")
 
 col_up, col_keep = st.columns([3,1])
@@ -159,11 +162,12 @@ with col_keep:
         st.success("Cleared the NEW upload for this session.")
         st.rerun()
 
-# If user uploads, store in session; else reuse persisted NEW
+# If user uploads new, read, store in session and get filename
 if new_file is not None:
     st.session_state["inc_new_raw"] = new_file.read()
     st.session_state["inc_new_name"] = getattr(new_file, "name", "uploaded.csv")
 
+# If no new file, stop (explanatory texts here)
 if st.session_state["inc_new_raw"] is None:
     with st.expander("What’s compared?"):
         st.markdown("""
@@ -175,8 +179,10 @@ The NEW file is kept in session so you can switch pages and come back to Undo.
     st.stop()
 
 # Build NEW dataframe (from cache or from raw)
+# First build list of dtype families for each column in base
 schema_family = {c: dtype_family(str(dt)) for c, dt in BASE.dtypes.items()}
 
+# Then parse new file, and coerce to base schema families
 if st.session_state["inc_new_df"] is None:
     NEW_raw_df = read_csv_safely_bytes(st.session_state["inc_new_raw"])
     st.session_state["inc_new_df"] = coerce_to_schema(NEW_raw_df, schema_family)
@@ -184,7 +190,7 @@ if st.session_state["inc_new_df"] is None:
 NEW = st.session_state["inc_new_df"]  # persisted NEW
 new_name = st.session_state.get("inc_new_name") or "(uploaded)"
 
-# Shapes + previews
+# Preview datasets shape comparison and first 5 rows + column
 st.markdown("**Shapes**")
 st.write(f"Baseline: {BASE.shape}  |  New ({new_name}): {NEW.shape}")
 
@@ -196,11 +202,12 @@ with c2:
     st.caption(f"New (first 5) — {new_name}")
     st.dataframe(NEW.head(), use_container_width=True, height=220)
 
-# ---------- 2) Schema changes ----------
+# 2) Schema changes
 st.subheader("2) Schema changes")
 st.markdown("Schema changes mean **differences in the structure** of the dataset — for example, "
 "if columns have been added, removed, renamed, or changed in type compared to the original file.")
 
+# Configure to see changes in column structures and dtypes
 base_cols = set(BASE.columns)
 new_cols  = set(NEW.columns)
 added_cols   = sorted(list(new_cols - base_cols))
@@ -222,7 +229,7 @@ for c in common_cols:
     fb = friendly_dtype(dtype_base[c])
     fn = friendly_dtype(dtype_new[c])
     if fb != fn:
-        dtype_changes.append((c, fb, fn))
+        dtype_changes.append((c, fb, fn)) # If the dtype labels differ, record this as a type change.
 
 st.markdown("**Columns with data-type changes**")
 if dtype_changes:
@@ -252,7 +259,7 @@ chart = (
 )
 st.altair_chart(chart, use_container_width=True)
 
-# ---------- 3) Row changes (exact multiset, key-free) ----------
+# 3) Row changes
 st.subheader("3) Row changes")
 
 if len(common_cols) == 0:
@@ -269,15 +276,17 @@ else:
     join_cols = common_cols + ["__dup_idx__"]
     diff = BASE_N.merge(NEW_N, on=join_cols, how="outer", indicator=True)
 
-    removed_rows = diff[diff["_merge"] == "left_only"].drop(columns=["_merge"])
-    added_rows   = diff[diff["_merge"] == "right_only"].drop(columns=["_merge"])
+    removed_rows = diff[diff["_merge"] == "left_only"].drop(columns=["_merge"]) # row(s) from base only
+    added_rows   = diff[diff["_merge"] == "right_only"].drop(columns=["_merge"]) # row(s) from new only
 
+    # summary counts of how many rows added/removed
     n_added   = len(added_rows)
     n_removed = len(removed_rows)
 
     st.write(f"**New rows**: {n_added}   |   **Removed rows**: {n_removed}")
     st.caption("Computed without keys using a multiset match across **common columns**; duplicates handled correctly.")
 
+    # allow preview of added (cA)/removed(cB) rows
     cA, cB = st.columns(2)
     with cA:
         st.markdown("Preview: new rows (first 30)")
@@ -300,7 +309,7 @@ else:
         else:
             st.write("None")
 
-# ---------- 4) Apply or undo (persists across pages) ----------
+# 4) Apply or undo (persists across pages)
 st.subheader("4) Apply or undo")
 
 colA, colB = st.columns(2)
@@ -322,7 +331,7 @@ with colB:
         else:
             st.info("Nothing to undo yet.")
 
-# ---------- Definitions ----------
+# Definitions
 with st.expander("Definitions & guidance"):
     st.markdown(f"""
 - **Added/Removed columns**: present only in one of the files.  
@@ -332,15 +341,15 @@ with st.expander("Definitions & guidance"):
 - **Persistence**: the NEW upload is stored in session so it survives page switches; use **Clear NEW** to discard it.
 """)
 
-# ---------- CSS polish ----------
+# --- Global CSS ---
+PRIMARY = "#2E86DE"
 st.markdown(f"""
 <style>
-h1, h2, h3 {{ color: #111111; }}
-.stButton>button {{
+h1, h2, h3 {{ color: #111111; }} # headings colour
+.stButton>button {{ # buttons style
   background:{PRIMARY}; color:white; border-radius:12px; border:0; padding:0.6rem 1rem;
 }}
 .stButton>button:hover {{ filter: brightness(0.92); }}
-.block-container {{ padding-top: 2rem; }}
-.dataframe thead th {{ background: #f7f7f7; }}
+.block-container {{ padding-top: 2rem; }} # page top padding
 </style>
 """, unsafe_allow_html=True)

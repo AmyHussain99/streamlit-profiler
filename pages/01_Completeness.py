@@ -17,7 +17,7 @@ Use it to spot columns with gaps, see how complete each row is, and scan a heatm
 )
 
 # Guard to keep dataset in place
-if "df" not in st.session_state:
+if "df" not in st.session_state: # check if df exists in home page
     st.warning("No dataset loaded. Please go to Home and upload a CSV first.")
     st.stop()
 
@@ -299,3 +299,17 @@ st.markdown(
     "and **rows** from the **most missing** to the **least** (within the sampled rows). "
     "This puts the biggest gaps at the top and left for quicker scanning."
 )
+
+
+# --- Global CSS ---
+PRIMARY = "#2E86DE"
+st.markdown(f"""
+<style>
+h1, h2, h3 {{ color: #111111; }} # headings colour
+.stButton>button {{ # buttons style
+  background:{PRIMARY}; color:white; border-radius:12px; border:0; padding:0.6rem 1rem;
+}}
+.stButton>button:hover {{ filter: brightness(0.92); }}
+.block-container {{ padding-top: 2rem; }} # page top padding
+</style>
+""", unsafe_allow_html=True)

@@ -1,7 +1,6 @@
 # pages/02_Cardinality.py
 import streamlit as st
 import pandas as pd
-import itertools
 import plotly.express as px
 
 st.set_page_config(page_title="Cardinality", layout="wide")
@@ -15,15 +14,15 @@ Use it to spot **IDs/keys** (lots of different values), **categories/labels** (f
 """
 )
 
-# Guard: dataset must exist
-if "df" not in st.session_state:
+# Guard to keep dataset in place
+if "df" not in st.session_state: # check if df exists in home page
     st.warning("No dataset loaded. Please go to Home and upload a CSV first.")
     st.stop()
 
 df = st.session_state["df"]
-n_rows = len(df)
+n_rows = len(df) # counts number of rows
 
-# ---- Palette (Okabe–Ito bands for distinct ratio) ----
+# Colour constants using OKABE-ITO pallette
 OKABE_ITO = {
     "blue": "#0072B2",
     "sky": "#56B4E9",
@@ -35,12 +34,13 @@ OKABE_ITO = {
     "black": "#000000",
 }
 
+# Distinct ratio levels
 def band_distinct_ratio(r):
     if r >= 0.90: return "High (key-like)"
     if r >= 0.10: return "Medium"
     return "Low (category-like)"
 
-# Same hues as Completeness bands
+# Same hues as completeness bands set
 CARD_COLOR_MAP = {
     "High (key-like)": OKABE_ITO["vermillion"],   # High → vermillion
     "Medium": OKABE_ITO["orange"],                # Medium → orange
@@ -48,10 +48,10 @@ CARD_COLOR_MAP = {
 }
 BAND_ORDER = ["High (key-like)", "Medium", "Low (category-like)"]
 
-# --- Column cardinality (table + bar) ---
+# Column cardinality section
 st.subheader("Column cardinality")
 
-# 1) Build the summary table
+# 1) Build the summary table parts
 card = pd.DataFrame({
     "Column": df.columns,
     "Unique": [df[c].nunique(dropna=True) for c in df.columns],
@@ -61,14 +61,14 @@ card["Distinct ratio"] = (card["Unique"] / max(n_rows, 1)).round(4)
 card["Band"] = card["Distinct ratio"].apply(band_distinct_ratio)
 card = card.sort_values(by=["Distinct ratio", "Unique"], ascending=[False, False], ignore_index=True)
 
-# 2) Bar chart (first)
-card["Unique_label"] = card["Unique"].map(lambda x: f"{x:,}")
+# 2) Bar chart (plot first)
+card["Unique_label"] = card["Unique"].map(lambda x: f"{x:,}") # create string version of unqiue counts to display as text
 fig = px.bar(
     card,
     x="Column", y="Unique",
     color="Band",
     color_discrete_map=CARD_COLOR_MAP,
-    category_orders={"Band": BAND_ORDER},  # ensure legend/order matches Completeness
+    category_orders={"Band": BAND_ORDER}, 
     hover_data=["Distinct ratio", "Missing"],
     title="Unique count per column",
     text="Unique_label"
@@ -101,24 +101,24 @@ st.markdown(
 st.caption("💡 Tip: Very high ratios (≈1.0) often mean identifiers; very low ratios suggest categories or fixed pick-lists.")
 
 
-# --- Duplicate rows (with Undo) ---
+# Duplicate rows section
 st.subheader("Duplicate rows")
 
-# If we just changed the dataset in a previous run, show a toast + Undo
+# Confgiure an undo option if duplicate rows dropped
 if st.session_state.get("dups_action") == "dropped":
     removed_n = st.session_state.get("dups_removed_n", 0)
     st.success(f"Removed {removed_n} exact duplicate rows.")
     # Undo button
     if st.button("Undo duplicate removal"):
         if "df_backup_before_dups" in st.session_state:
-            st.session_state["df"] = st.session_state["df_backup_before_dups"]
+            st.session_state["df"] = st.session_state["df_backup_before_dups"] # restore df from backup
         # Clean up flags/backups
         for k in ("df_backup_before_dups", "dups_action", "dups_removed_n", "dups_removed_rows"):
             st.session_state.pop(k, None)
-        st.rerun()
+        st.rerun() # reload page with restored dataset
 
-# Always compute from current df
-df = st.session_state["df"]
+# Always compute duplicates from current df
+df = st.session_state["df"] # recompute duplicates from current df
 dup_mask = df.duplicated(keep="first")
 n_dups = int(dup_mask.sum())
 st.markdown(
@@ -139,7 +139,7 @@ if n_dups > 0:
         if st.button("Drop exact duplicate rows from session dataset"):
             # Backup current df for undo
             st.session_state["df_backup_before_dups"] = df.copy()
-            # Keep removed rows (optional: for audit/export)
+            # Keep removed rows (optional for export)
             removed_rows = df[dup_mask].copy()
             st.session_state["dups_removed_rows"] = removed_rows
             st.session_state["dups_removed_n"] = int(dup_mask.sum())
@@ -157,7 +157,7 @@ if n_dups > 0:
 else:
     st.info("No exact duplicate rows found.")
 
-# --- Value-frequency explorer ---
+# Value-frequency explorer section
 st.subheader("Column value frequency explorer")
 st.markdown("Pick a column to see which values appear most often (helps confirm categories or spot odd codes).")
 col_select = st.selectbox("Choose a column", options=df.columns)
@@ -166,7 +166,7 @@ if col_select:
     vc = (
         df[col_select]
         .astype("string")
-        .fillna("<NA>")
+        .fillna("<NA>") # to help counts for missing values
         .value_counts(dropna=False)
         .rename_axis(col_select)
         .reset_index(name="Count")
@@ -177,17 +177,16 @@ if col_select:
     st.dataframe(vc.head(50), use_container_width=True)
 
 
-
-
-# --- Light CSS polish (keeps your theme) ---
+# --- Global CSS ---
 PRIMARY = "#2E86DE"
 st.markdown(f"""
 <style>
-h1, h2, h3 {{ color: #111111; }}
-.stButton>button {{
+h1, h2, h3 {{ color: #111111; }} # headings colour
+.stButton>button {{ # buttons style
   background:{PRIMARY}; color:white; border-radius:12px; border:0; padding:0.6rem 1rem;
 }}
 .stButton>button:hover {{ filter: brightness(0.92); }}
-.block-container {{ padding-top: 2rem; }}
+.block-container {{ padding-top: 2rem; }} # page top padding
 </style>
 """, unsafe_allow_html=True)
+

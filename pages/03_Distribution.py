@@ -15,7 +15,7 @@ Use it to spot **typical ranges**, **outliers**, and **patterns** between column
 )
 
 # Guard
-if "df" not in st.session_state:
+if "df" not in st.session_state: # check if df exists in home page
     st.warning("No dataset loaded. Please go to Home and upload a CSV first.")
     st.stop()
 
@@ -33,10 +33,11 @@ OKI = {
     "black": "#000000",
 }
 
-# Identify types
+# Identify numeric vs categorical column
 num_cols = df.select_dtypes(include=["number", "Float64", "Int64"]).columns.tolist()
 cat_cols = df.select_dtypes(exclude=["number", "Float64", "Int64", "datetime64[ns]"]).columns.tolist()
 
+# Set sidebar options to change numeric vs categorical views
 with st.sidebar:
     st.subheader("Display options")
     view = st.radio("View", ["Numeric", "Categorical"], horizontal=True)
@@ -57,13 +58,13 @@ with st.sidebar:
 
 st.caption("💡 Tip: Use the sidebar to switch between **Numeric** and **Categorical** views.")
 
-# ---------- NUMERIC ----------
+# NUMERIC VIEW
 if view == "Numeric":
     if not num_cols or not sel_num:
         st.info("No numeric columns found or selected.")
         st.stop()
 
-    # One-time explainer for the stats table (lay + brief)
+    # Table to help understand the numeric stats
     stats_help = pd.DataFrame({
         "Metric": ["count", "mean", "std (Standard Deviation)", "min", "5%", "25%", "50% (median)", "75%", "95%", "max"],
         "What it means": [
@@ -127,7 +128,7 @@ if view == "Numeric":
             st.caption(f"Outliers by IQR (±1.5×IQR): ~{out_rate:.2f}%")
 
         # Histogram (Altair) with Okabe–Ito colouring
-        base_df = pd.DataFrame({col: s.dropna()})
+        base_df = pd.DataFrame({col: s.dropna()}) # drop missing values
         y_scale = alt.Scale(type='log') if logy else alt.Undefined
 
         hist = (
@@ -141,11 +142,12 @@ if view == "Numeric":
             .properties(title=f"Histogram: {col}")
         )
 
+        # allow optional smooth density curve plot to better visualise shape
         if kde:
             density = (
                 alt.Chart(base_df)
                 .transform_density(col, as_=[col, 'density'])
-                .mark_line(color=OKI["green"], strokeWidth=2)  # density = green
+                .mark_line(color=OKI["green"], strokeWidth=2)
                 .encode(
                     x=alt.X(col, title=col),
                     y=alt.Y('density:Q', axis=alt.Axis(title='Density')),
@@ -169,7 +171,7 @@ if view == "Numeric":
     hue = st.selectbox("Colour by (optional categorical)", options=["<None>"] + cat_cols, index=0)
     if few:
         sample_df = df[few + ([hue] if hue != "<None>" else [])].dropna()
-        # sample to keep it snappy
+        # sample to keep it responsive
         max_rows = st.session_state.get("sample_for_matrix", 2000)
         if len(sample_df) > max_rows:
             sample_df = sample_df.sample(max_rows, random_state=42)
@@ -184,7 +186,7 @@ if view == "Numeric":
         else:
             st.info("Select at least two numeric columns for a scatter matrix.")
 
-# ---------- CATEGORICAL ----------
+# CATEGORICAL VIEW
 else:
     if not cat_cols or not sel_cat:
         st.info("No categorical columns found or selected.")
@@ -202,7 +204,7 @@ else:
              .rename_axis(col)
              .reset_index(name="Count")
         )
-        vc["%"] = (vc["Count"] / max(len(df), 1) * 100).round(2)
+        vc["%"] = (vc["Count"] / max(len(df), 1) * 100).round(2) # share of rows of each value in that column
 
         st.subheader(f"{col}")
         c1, c2 = st.columns([1.2, 2])
@@ -221,7 +223,7 @@ else:
             fig.update_layout(xaxis_tickangle=-45)
             st.plotly_chart(fig, use_container_width=True)
 
-        # --- Category vs numeric (boxplot) ---
+        # Category vs numeric (boxplot)
         st.subheader("Category vs numeric (boxplot)")
         st.markdown(
             "A **boxplot** shows the spread of a number for each category: " \
@@ -244,17 +246,17 @@ else:
             else:
                 sample_n = st.slider("Max rows (sample)", 500, 20000, 5000, step=500)
 
-                # Build data safely
-                plot_df = df[[cat_col, num_col]].dropna()
+                # Build data safely for plotting
+                plot_df = df[[cat_col, num_col]].dropna() # drop rows with missing values
                 if plot_df.empty:
                     st.warning("Nothing to plot: all rows are missing for the selected pair.")
-                elif plot_df[cat_col].nunique() < 2:
+                elif plot_df[cat_col].nunique() < 2: # ensure column has >1 category
                     st.warning("The selected categorical column has only one category.")
                 elif plot_df[num_col].nunique() < 2:
-                    st.warning("The selected numeric column is constant.")
+                    st.warning("The selected numeric column is constant.") # ensure column has >1 numeric values
                 else:
                     if len(plot_df) > sample_n:
-                        plot_df = plot_df.sample(sample_n, random_state=42)
+                        plot_df = plot_df.sample(sample_n, random_state=42) # keep within sample size if df too large
 
                     fig = px.box(
                         plot_df, x=cat_col, y=num_col, points="outliers",
@@ -265,18 +267,15 @@ else:
                     st.plotly_chart(fig, use_container_width=True)
 
 
-
-
-
-# --- Light CSS polish (keeps your theme) ---
+# --- Global CSS ---
 PRIMARY = "#2E86DE"
 st.markdown(f"""
 <style>
-h1, h2, h3 {{ color: #111111; }}
-.stButton>button {{
+h1, h2, h3 {{ color: #111111; }} # headings colour
+.stButton>button {{ # buttons style
   background:{PRIMARY}; color:white; border-radius:12px; border:0; padding:0.6rem 1rem;
 }}
 .stButton>button:hover {{ filter: brightness(0.92); }}
-.block-container {{ padding-top: 2rem; }}
+.block-container {{ padding-top: 2rem; }} # page top padding
 </style>
 """, unsafe_allow_html=True)

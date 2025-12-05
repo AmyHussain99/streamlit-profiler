@@ -263,7 +263,7 @@ else:
     st.caption(
         "*'Not available' means the value does not apply or is missing in that column.")
 
-# --- Global CSS (polish) ---
+# --- Global CSS ---
 PRIMARY = "#2E86DE"
 st.markdown(f"""
 <style>
